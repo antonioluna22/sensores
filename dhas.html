@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor de Motores — Tortillería</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    --bg:     #0f1117;
+    --bg2:    #181c27;
+    --bg3:    #1e2333;
+    --border: rgba(255,255,255,0.07);
+    --text:   #e8eaf0;
+    --muted:  #7a7f96;
+    --ok:     #1baf7a;
+    --warn:   #eda100;
+    --danger: #e34948;
+    --accent: #2a78d6;
+    --radius: 12px;
+    --font:   'Segoe UI', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; }
+
+  /* ── Topbar ── */
+  .topbar { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 14px 24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand-icon { width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,#2a78d6,#1baf7a); display:flex; align-items:center; justify-content:center; font-size:18px; }
+  .brand-name { font-size:16px; font-weight:600; }
+  .brand-sub  { font-size:12px; color:var(--muted); }
+  .topbar-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .btn { padding:7px 16px; border-radius:8px; font-size:13px; font-weight:500; cursor:pointer; border:1px solid var(--border); background:var(--bg3); color:var(--text); transition:background 0.15s; }
+  .btn:hover { background:#252a3b; }
+  .btn-primary { background:var(--accent); color:#fff; border-color:transparent; }
+  .btn-primary:hover { background:#1b5fb5; }
+  .btn-tg { background:#1d8fca; color:#fff; border-color:transparent; }
+  .btn-tg:hover { background:#1677a8; }
+
+  /* ── Telegram config panel ── */
+  .tg-panel { background: var(--bg2); border: 1px solid rgba(29,143,202,0.4); border-radius: var(--radius); padding: 16px 20px; margin: 20px 24px 0; display:none; }
+  .tg-panel.open { display:block; }
+  .tg-title { font-size:13px; font-weight:600; color:#1d8fca; margin-bottom:12px; }
+  .tg-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
+  @media(max-width:500px){ .tg-grid { grid-template-columns:1fr; } }
+  .tg-field { display:flex; flex-direction:column; gap:4px; }
+  .tg-label { font-size:11px; color:var(--muted); }
+  .tg-input { background:var(--bg3); border:1px solid var(--border); border-radius:6px; padding:7px 10px; color:var(--text); font-size:13px; width:100%; }
+  .tg-input:focus { outline:none; border-color:rgba(29,143,202,0.6); }
+  .tg-footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .tg-status { font-size:12px; color:var(--muted); }
+  .tg-status.ok { color:var(--ok); }
+  .tg-status.err { color:var(--danger); }
+  .phones-row { display:flex; flex-direction:column; gap:6px; margin-bottom:8px; }
+  .phone-entry { display:flex; gap:6px; align-items:center; }
+  .phone-entry input { flex:1; background:var(--bg3); border:1px solid var(--border); border-radius:6px; padding:6px 10px; color:var(--text); font-size:13px; }
+  .phone-entry input:focus { outline:none; border-color:rgba(29,143,202,0.6); }
+  .btn-rm { background:rgba(227,73,72,0.15); color:var(--danger); border:none; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:13px; }
+
+  /* ── Main ── */
+  .main { padding: 20px 24px; max-width: 1200px; margin: 0 auto; }
+
+  /* ── Motor tabs ── */
+  .motor-tabs { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
+  .motor-tab { padding:8px 20px; border-radius:8px; border:1px solid var(--border); background:var(--bg2); color:var(--muted); font-size:13px; font-weight:500; cursor:pointer; transition:all 0.15s; position:relative; }
+  .motor-tab.active { background:var(--accent); color:#fff; border-color:transparent; }
+  .motor-tab .tab-badge { position:absolute; top:-5px; right:-5px; width:12px; height:12px; border-radius:50%; display:none; }
+  .motor-tab .tab-badge.show { display:block; }
+  .motor-tab .tab-badge.warn   { background:var(--warn); }
+  .motor-tab .tab-badge.danger { background:var(--danger); animation:blink2 0.8s infinite; }
+  @keyframes blink2 { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ── Motor panel ── */
+  .motor-panel { display:none; }
+  .motor-panel.active { display:block; }
+
+  /* ── Sensor cards (sliders) ── */
+  .sensor-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px; margin-bottom:20px; }
+  .sensor-card { background:var(--bg2); border-radius:var(--radius); padding:16px 20px; border:1.5px solid var(--border); transition:border-color 0.4s; }
+  .sensor-card.level-warn   { border-color:rgba(237,161,0,0.5); }
+  .sensor-card.level-danger { border-color:rgba(227,73,72,0.6); }
+  .sc-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .sc-name  { font-size:13px; font-weight:600; }
+  .sc-value { font-size:22px; font-weight:700; transition:color 0.3s; }
+  .sc-unit  { font-size:13px; font-weight:400; color:var(--muted); margin-left:2px; }
+  input[type=range] { width:100%; accent-color:var(--accent); cursor:pointer; margin:6px 0; }
+  .sc-limits { display:flex; justify-content:space-between; font-size:10px; margin-top:2px; }
+  .sc-badge { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:500; margin-top:6px; }
+  .sc-badge-ok     { background:rgba(27,175,122,0.15);  color:var(--ok); }
+  .sc-badge-warn   { background:rgba(237,161,0,0.15);   color:var(--warn); }
+  .sc-badge-danger { background:rgba(227,73,72,0.15);   color:var(--danger); }
+  .motor-actions { display:flex; align-items:center; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
+
+  /* ── Métricas ── */
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:20px; }
+  .metric { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:16px 20px; transition:border-color 0.4s; }
+  .metric.level-warn   { border-color:rgba(237,161,0,0.4); }
+  .metric.level-danger { border-color:rgba(227,73,72,0.5); }
+  .metric-name  { font-size:11px; color:var(--muted); font-weight:500; text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px; }
+  .metric-value { font-size:28px; font-weight:700; line-height:1; }
+  .metric-unit  { font-size:13px; font-weight:400; color:var(--muted); margin-left:2px; }
+  .metric-bar-wrap { margin-top:8px; height:4px; background:rgba(255,255,255,0.08); border-radius:2px; overflow:hidden; }
+  .metric-bar { height:4px; border-radius:2px; transition:width 0.5s, background 0.4s; }
+  .metric-limit { font-size:10px; color:var(--muted); margin-top:4px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; padding:5px 14px; border-radius:20px; font-size:13px; font-weight:600; transition:all 0.4s; }
+  .badge-ok     { background:rgba(27,175,122,0.15); color:var(--ok);     border:1px solid rgba(27,175,122,0.3); }
+  .badge-warn   { background:rgba(237,161,0,0.15);  color:var(--warn);   border:1px solid rgba(237,161,0,0.3); }
+  .badge-danger { background:rgba(227,73,72,0.15);  color:var(--danger); border:1px solid rgba(227,73,72,0.3); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .dot-blink { animation:blink 0.8s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.15} }
+
+  /* ── Gráficas ── */
+  .charts { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:20px; }
+  @media(max-width:600px){ .charts { grid-template-columns:1fr; } }
+  .chart-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:16px 20px; }
+  .chart-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:4px; }
+  .chart-title { font-size:13px; font-weight:600; }
+  .chart-cur   { font-size:13px; font-weight:700; }
+  .chart-full  { grid-column:1/-1; }
+
+  /* ── Alertas ── */
+  .alerts-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:16px 20px; margin-bottom:20px; }
+  .section-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px; }
+  .section-title  { font-size:14px; font-weight:600; }
+  .alert-row { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); animation:slideIn 0.3s; }
+  .alert-row:last-child { border-bottom:none; }
+  @keyframes slideIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+  .alert-dot  { width:9px; height:9px; border-radius:50%; margin-top:4px; flex-shrink:0; }
+  .alert-body { flex:1; }
+  .alert-msg  { font-size:13px; color:var(--text); }
+  .alert-meta { display:flex; gap:12px; margin-top:3px; flex-wrap:wrap; }
+  .alert-info { font-size:11px; color:var(--muted); }
+  .no-alerts  { text-align:center; color:var(--muted); font-size:13px; padding:16px 0; }
+  .footer { font-size:11px; color:var(--muted); text-align:center; padding:12px 0 20px; }
+</style>
+</head>
+<body>
+
+<!-- ═══ Topbar ═══════════════════════════════════════════ -->
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-icon">⚙️</div>
+    <div>
+      <div class="brand-name">Monitor de Motores</div>
+      <div class="brand-sub">Tortillería Industrial · 2 Motores · IoT v2.1</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <button class="btn btn-tg" onclick="toggleTgPanel()">✈️ Configurar Telegram</button>
+    <button class="btn btn-primary" id="serialBtn" onclick="connectSerial()">🔌 Conectar Arduino</button>
+  </div>
+</div>
+
+<!-- ═══ Panel Telegram ════════════════════════════════════ -->
+<div class="tg-panel" id="tgPanel">
+  <div class="tg-title">✈️ Alertas por Telegram</div>
+  <div class="tg-grid">
+    <div class="tg-field">
+      <div class="tg-label">Token del Bot</div>
+      <input class="tg-input" id="tgToken" type="text" placeholder="8961399487:AAGrFOM5..." value="8961399487:AAGrFOM5EjZJVJO0DtLpjDar3Qbuetcnr_0">
+    </div>
+    <div class="tg-field">
+      <div class="tg-label">Nivel mínimo para alertar</div>
+      <select class="tg-input" id="tgLevel">
+        <option value="warn">Precaución y Crítico</option>
+        <option value="danger" selected>Solo Crítico</option>
+      </select>
+    </div>
+  </div>
+  <div class="tg-label" style="margin-bottom:6px">Chat IDs (puedes agregar varios números)</div>
+  <div class="phones-row" id="chatIdRows">
+    <div class="phone-entry">
+      <input type="text" placeholder="Chat ID ej: 7357436210" value="7357436210">
+      <button class="btn-rm" onclick="removeChatId(this)">✕</button>
+    </div>
+  </div>
+  <button class="btn" onclick="addChatId()" style="font-size:12px;padding:5px 12px;margin-bottom:10px;">+ Agregar Chat ID</button>
+  <div class="tg-footer">
+    <button class="btn btn-tg" onclick="testTelegram()">📨 Enviar mensaje de prueba</button>
+    <span class="tg-status" id="tgStatus">Sin configurar</span>
+  </div>
+</div>
+
+<!-- ═══ Main ══════════════════════════════════════════════ -->
+<div class="main">
+
+  <!-- Tabs de motores -->
+  <div class="motor-tabs">
+    <div class="motor-tab active" id="tab-0" onclick="switchMotor(0)">
+      ⚙️ Motor #1
+      <span class="tab-badge" id="tabBadge-0"></span>
+    </div>
+    <div class="motor-tab" id="tab-1" onclick="switchMotor(1)">
+      ⚙️ Motor #2
+      <span class="tab-badge" id="tabBadge-1"></span>
+    </div>
+  </div>
+
+  <!-- ═══ MOTOR 1 ══════════════════════════════════════ -->
+  <div class="motor-panel active" id="panel-0">
+
+    <div class="sensor-cards">
+      <div class="sensor-card" id="sc0-temp">
+        <div class="sc-header">
+          <div class="sc-name">🌡 Temperatura</div>
+          <div><span class="sc-value" id="sc0-tempVal">70.0</span><span class="sc-unit">°C</span></div>
+        </div>
+        <input type="range" id="sl0-temp" min="20" max="130" value="70" step="0.5" oninput="onSlider(0)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;85°C</span>
+          <span style="color:var(--warn)">85–100°C</span>
+          <span style="color:var(--danger)">Crítico &gt;100°C</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc0-tempBadge">🟢 Normal</span></div>
+      </div>
+      <div class="sensor-card" id="sc0-curr">
+        <div class="sc-header">
+          <div class="sc-name">⚡ Corriente</div>
+          <div><span class="sc-value" id="sc0-currVal">12.0</span><span class="sc-unit">A</span></div>
+        </div>
+        <input type="range" id="sl0-curr" min="0" max="30" value="12" step="0.1" oninput="onSlider(0)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;18A</span>
+          <span style="color:var(--warn)">18–22A</span>
+          <span style="color:var(--danger)">Crítico &gt;22A</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc0-currBadge">🟢 Normal</span></div>
+      </div>
+      <div class="sensor-card" id="sc0-vib">
+        <div class="sc-header">
+          <div class="sc-name">〰 Vibración</div>
+          <div><span class="sc-value" id="sc0-vibVal">1.50</span><span class="sc-unit">mm/s</span></div>
+        </div>
+        <input type="range" id="sl0-vib" min="0" max="6" value="1.5" step="0.05" oninput="onSlider(0)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;3.5</span>
+          <span style="color:var(--warn)">3.5–4.5</span>
+          <span style="color:var(--danger)">Crítico &gt;4.5</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc0-vibBadge">🟢 Normal</span></div>
+      </div>
+    </div>
+
+    <div class="motor-actions">
+      <span class="badge badge-ok" id="badge-0"><span class="dot" id="dot-0"></span><span id="badgeText-0">Normal</span></span>
+      <button class="btn" onclick="simFalla(0)">⚡ Simular falla</button>
+      <button class="btn" onclick="resetMotor(0)">↺ Reset</button>
+    </div>
+
+    <div class="metrics">
+      <div class="metric" id="m0-temp">
+        <div class="metric-name">🌡 Temperatura</div>
+        <div><span class="metric-value" id="mv0-temp">—</span><span class="metric-unit">°C</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb0-temp" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml0-temp">—</div>
+      </div>
+      <div class="metric" id="m0-curr">
+        <div class="metric-name">⚡ Corriente</div>
+        <div><span class="metric-value" id="mv0-curr">—</span><span class="metric-unit">A</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb0-curr" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml0-curr">—</div>
+      </div>
+      <div class="metric" id="m0-vib">
+        <div class="metric-name">〰 Vibración</div>
+        <div><span class="metric-value" id="mv0-vib">—</span><span class="metric-unit">mm/s</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb0-vib" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml0-vib">—</div>
+      </div>
+      <div class="metric" id="m0-health">
+        <div class="metric-name">💚 Estado</div>
+        <div class="metric-value" id="mv0-health" style="font-size:18px;padding-top:4px;">—</div>
+        <div class="metric-limit" style="margin-top:8px;" id="uptime-0">Tiempo: 00:00</div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Temperatura (°C)</span>
+          <span class="chart-cur" id="cc0-temp" style="color:#e34948">—</span>
+        </div>
+        <div style="position:relative;height:130px;"><canvas id="ch0-temp"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Corriente (A)</span>
+          <span class="chart-cur" id="cc0-curr" style="color:#2a78d6">—</span>
+        </div>
+        <div style="position:relative;height:130px;"><canvas id="ch0-curr"></canvas></div>
+      </div>
+      <div class="chart-card chart-full">
+        <div class="chart-header">
+          <span class="chart-title">Vibración (mm/s)</span>
+          <span class="chart-cur" id="cc0-vib" style="color:#eda100">—</span>
+        </div>
+        <div style="position:relative;height:100px;"><canvas id="ch0-vib"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ MOTOR 2 ══════════════════════════════════════ -->
+  <div class="motor-panel" id="panel-1">
+
+    <div class="sensor-cards">
+      <div class="sensor-card" id="sc1-temp">
+        <div class="sc-header">
+          <div class="sc-name">🌡 Temperatura</div>
+          <div><span class="sc-value" id="sc1-tempVal">65.0</span><span class="sc-unit">°C</span></div>
+        </div>
+        <input type="range" id="sl1-temp" min="20" max="130" value="65" step="0.5" oninput="onSlider(1)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;85°C</span>
+          <span style="color:var(--warn)">85–100°C</span>
+          <span style="color:var(--danger)">Crítico &gt;100°C</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc1-tempBadge">🟢 Normal</span></div>
+      </div>
+      <div class="sensor-card" id="sc1-curr">
+        <div class="sc-header">
+          <div class="sc-name">⚡ Corriente</div>
+          <div><span class="sc-value" id="sc1-currVal">10.0</span><span class="sc-unit">A</span></div>
+        </div>
+        <input type="range" id="sl1-curr" min="0" max="30" value="10" step="0.1" oninput="onSlider(1)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;18A</span>
+          <span style="color:var(--warn)">18–22A</span>
+          <span style="color:var(--danger)">Crítico &gt;22A</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc1-currBadge">🟢 Normal</span></div>
+      </div>
+      <div class="sensor-card" id="sc1-vib">
+        <div class="sc-header">
+          <div class="sc-name">〰 Vibración</div>
+          <div><span class="sc-value" id="sc1-vibVal">1.20</span><span class="sc-unit">mm/s</span></div>
+        </div>
+        <input type="range" id="sl1-vib" min="0" max="6" value="1.2" step="0.05" oninput="onSlider(1)">
+        <div class="sc-limits">
+          <span style="color:var(--ok)">Normal &lt;3.5</span>
+          <span style="color:var(--warn)">3.5–4.5</span>
+          <span style="color:var(--danger)">Crítico &gt;4.5</span>
+        </div>
+        <div><span class="sc-badge sc-badge-ok" id="sc1-vibBadge">🟢 Normal</span></div>
+      </div>
+    </div>
+
+    <div class="motor-actions">
+      <span class="badge badge-ok" id="badge-1"><span class="dot" id="dot-1"></span><span id="badgeText-1">Normal</span></span>
+      <button class="btn" onclick="simFalla(1)">⚡ Simular falla</button>
+      <button class="btn" onclick="resetMotor(1)">↺ Reset</button>
+    </div>
+
+    <div class="metrics">
+      <div class="metric" id="m1-temp">
+        <div class="metric-name">🌡 Temperatura</div>
+        <div><span class="metric-value" id="mv1-temp">—</span><span class="metric-unit">°C</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb1-temp" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml1-temp">—</div>
+      </div>
+      <div class="metric" id="m1-curr">
+        <div class="metric-name">⚡ Corriente</div>
+        <div><span class="metric-value" id="mv1-curr">—</span><span class="metric-unit">A</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb1-curr" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml1-curr">—</div>
+      </div>
+      <div class="metric" id="m1-vib">
+        <div class="metric-name">〰 Vibración</div>
+        <div><span class="metric-value" id="mv1-vib">—</span><span class="metric-unit">mm/s</span></div>
+        <div class="metric-bar-wrap"><div class="metric-bar" id="mb1-vib" style="width:0%"></div></div>
+        <div class="metric-limit" id="ml1-vib">—</div>
+      </div>
+      <div class="metric" id="m1-health">
+        <div class="metric-name">💚 Estado</div>
+        <div class="metric-value" id="mv1-health" style="font-size:18px;padding-top:4px;">—</div>
+        <div class="metric-limit" style="margin-top:8px;" id="uptime-1">Tiempo: 00:00</div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Temperatura (°C)</span>
+          <span class="chart-cur" id="cc1-temp" style="color:#e34948">—</span>
+        </div>
+        <div style="position:relative;height:130px;"><canvas id="ch1-temp"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Corriente (A)</span>
+          <span class="chart-cur" id="cc1-curr" style="color:#2a78d6">—</span>
+        </div>
+        <div style="position:relative;height:130px;"><canvas id="ch1-curr"></canvas></div>
+      </div>
+      <div class="chart-card chart-full">
+        <div class="chart-header">
+          <span class="chart-title">Vibración (mm/s)</span>
+          <span class="chart-cur" id="cc1-vib" style="color:#eda100">—</span>
+        </div>
+        <div style="position:relative;height:100px;"><canvas id="ch1-vib"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Historial global ══════════════════════════════ -->
+  <div class="alerts-card">
+    <div class="section-header">
+      <div class="section-title">🔔 Historial de fallas — Ambos motores</div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" onclick="exportCSV()" style="font-size:11px;padding:4px 10px;">⬇ Exportar CSV</button>
+        <button class="btn" onclick="clearAlerts()" style="font-size:11px;padding:4px 10px;">Limpiar</button>
+      </div>
+    </div>
+    <div id="alertList"><div class="no-alerts">Sin alertas. Mueve los sliders para simular lecturas.</div></div>
+  </div>
+
+  <div class="footer">Monitor de Motores v2.0 · Tortillería Industrial · 2 Motores independientes · Alertas Telegram</div>
+</div>
+
+<script>
+// ═══ Configuración ═══════════════════════════════════════
+const TG_TOKEN_DEFAULT = '8961399487:AAGrFOM5EjZJVJO0DtLpjDar3Qbuetcnr_0';
+const CHAT_ID_DEFAULT  = '7357436210';
+const MAX_PTS = 50;
+const LIM = {
+  t: { warn:85, danger:100, max:130 },
+  c: { warn:18, danger:22,  max:30  },
+  v: { warn:3.5, danger:4.5, max:6  }
+};
+const MOTOR_NAMES = ['Motor #1', 'Motor #2'];
+
+// ═══ Estado ══════════════════════════════════════════════
+let alerts = [];
+let elapsed = [0, 0];
+let lastAlert = [ {t:0,c:0,v:0}, {t:0,c:0,v:0} ];
+let lastTg    = [ {t:0,c:0,v:0}, {t:0,c:0,v:0} ];
+let tgEnabled = true;
+let currentMotor = 0;
+let tickInterval = null;
+let serialPort = null, serialReader = null;
+
+// ═══ Charts ══════════════════════════════════════════════
+function mkChart(id, color, minY, maxY) {
+  const el = document.getElementById(id);
+  if(!el) return null;
+  return new Chart(el, {
+    type:'line',
+    data:{ labels:[], datasets:[{ data:[], borderColor:color, borderWidth:2, pointRadius:0, tension:0.4, fill:true, backgroundColor:color+'20' }] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{ display:false } },
+      scales:{ x:{ display:false }, y:{ min:minY, max:maxY,
+        ticks:{ color:'#7a7f96', font:{ size:10 }, maxTicksLimit:4 },
+        grid:{ color:'rgba(255,255,255,0.05)' }, border:{ display:false } } } }
+  });
+}
+
+const CH = [
+  { t: mkChart('ch0-temp','#e34948',0,130), c: mkChart('ch0-curr','#2a78d6',0,30), v: mkChart('ch0-vib','#eda100',0,6) },
+  { t: mkChart('ch1-temp','#e34948',0,130), c: mkChart('ch1-curr','#2a78d6',0,30), v: mkChart('ch1-vib','#eda100',0,6) }
+];
+const DATA = [ {t:[],c:[],v:[]}, {t:[],c:[],v:[]} ];
+
+function pushChart(m, key, val) {
+  DATA[m][key].push(val);
+  if(DATA[m][key].length > MAX_PTS) DATA[m][key].shift();
+  if(!CH[m][key]) return;
+  CH[m][key].data.labels = DATA[m][key].map((_,i)=>i);
+  CH[m][key].data.datasets[0].data = DATA[m][key];
+  CH[m][key].update('none');
+}
+
+// ═══ Niveles ═════════════════════════════════════════════
+function lvl(val, lim)  { return val>=lim.danger?'danger': val>=lim.warn?'warn':'ok'; }
+function colorOf(l)     { return l==='danger'?'#e34948': l==='warn'?'#eda100':'#1baf7a'; }
+function labelOf(l)     { return l==='danger'?'🔴 Crítico': l==='warn'?'🟡 Precaución':'🟢 Normal'; }
+function pct(val, max)  { return Math.min(100,(val/max)*100).toFixed(1); }
+function badgeCls(l)    { return 'sc-badge sc-badge-'+l; }
+
+function fechaHora() {
+  const now = new Date();
+  return {
+    fecha: now.toLocaleDateString('es-MX',{day:'2-digit',month:'2-digit',year:'numeric'}),
+    hora:  now.toLocaleTimeString('es-MX')
+  };
+}
+
+// ═══ Sliders ═════════════════════════════════════════════
+function onSlider(m) {
+  const t = parseFloat(document.getElementById('sl'+m+'-temp').value);
+  const c = parseFloat(document.getElementById('sl'+m+'-curr').value);
+  const v = parseFloat(document.getElementById('sl'+m+'-vib').value);
+  const lt=lvl(t,LIM.t), lc=lvl(c,LIM.c), lv2=lvl(v,LIM.v);
+
+  // Sensor cards
+  const sv = (id,val,l) => { const e=document.getElementById(id); if(e){e.textContent=val; e.style.color=colorOf(l);} };
+  sv('sc'+m+'-tempVal', t.toFixed(1), lt);
+  sv('sc'+m+'-currVal', c.toFixed(1), lc);
+  sv('sc'+m+'-vibVal',  v.toFixed(2), lv2);
+
+  const sb = (id,l) => { const e=document.getElementById(id); if(e){e.textContent=labelOf(l); e.className=badgeCls(l);} };
+  sb('sc'+m+'-tempBadge', lt);
+  sb('sc'+m+'-currBadge', lc);
+  sb('sc'+m+'-vibBadge',  lv2);
+
+  setSCLevel('sc'+m+'-temp', lt);
+  setSCLevel('sc'+m+'-curr', lc);
+  setSCLevel('sc'+m+'-vib',  lv2);
+
+  update(m, {t, c, v});
+}
+
+function setSCLevel(id, l) {
+  const e = document.getElementById(id);
+  if(e) e.className = 'sensor-card'+(l!=='ok'?' level-'+l:'');
+}
+
+// ═══ Update UI ═══════════════════════════════════════════
+function update(m, d) {
+  elapsed[m]++;
+  const lt=lvl(d.t,LIM.t), lc=lvl(d.c,LIM.c), lv=lvl(d.v,LIM.v);
+  const global = lt==='danger'||lc==='danger'||lv==='danger'?'danger':
+                 lt==='warn'||lc==='warn'||lv==='warn'?'warn':'ok';
+
+  // Métricas
+  const sm = (id,val) => { const e=document.getElementById(id); if(e) e.textContent=val; };
+  sm('mv'+m+'-temp', d.t.toFixed(1));
+  sm('mv'+m+'-curr', d.c.toFixed(1));
+  sm('mv'+m+'-vib',  d.v.toFixed(2));
+  sm('cc'+m+'-temp', d.t.toFixed(1)+'°C');
+  sm('cc'+m+'-curr', d.c.toFixed(1)+' A');
+  sm('cc'+m+'-vib',  d.v.toFixed(2)+' mm/s');
+  sm('ml'+m+'-temp', labelOf(lt));
+  sm('ml'+m+'-curr', labelOf(lc));
+  sm('ml'+m+'-vib',  labelOf(lv));
+
+  setBar('mb'+m+'-temp', d.t, LIM.t.max, lt);
+  setBar('mb'+m+'-curr', d.c, LIM.c.max, lc);
+  setBar('mb'+m+'-vib',  d.v, LIM.v.max, lv);
+  setMetricLevel('m'+m+'-temp', lt);
+  setMetricLevel('m'+m+'-curr', lc);
+  setMetricLevel('m'+m+'-vib',  lv);
+  setMetricLevel('m'+m+'-health', global);
+
+  // Badge motor
+  const badge = document.getElementById('badge-'+m);
+  if(badge) badge.className = 'badge badge-'+global;
+  sm('badgeText-'+m, global==='danger'?'⚠ FALLA': global==='warn'?'Precaución':'Normal');
+  const dot = document.getElementById('dot-'+m);
+  if(dot) dot.className = 'dot'+(global==='danger'?' dot-blink':'');
+
+  // Tab badge
+  const tb = document.getElementById('tabBadge-'+m);
+  if(tb) { tb.className='tab-badge'+(global!=='ok'?' show '+global:''); }
+
+  // Health
+  const h = document.getElementById('mv'+m+'-health');
+  if(h) { h.textContent = global==='danger'?'⚠ Falla': global==='warn'?'Revisar':'✅ Óptimo'; h.style.color=colorOf(global); }
+
+  // Uptime
+  const mins=String(Math.floor(elapsed[m]/60)).padStart(2,'0');
+  const secs=String(elapsed[m]%60).padStart(2,'0');
+  sm('uptime-'+m, `Tiempo: ${mins}:${secs}`);
+
+  // Alertas
+  checkAlert(m, lt,'t','Temperatura',d.t,'°C');
+  checkAlert(m, lc,'c','Corriente',d.c,'A');
+  checkAlert(m, lv,'v','Vibración',d.v,'mm/s');
+
+  // Charts
+  pushChart(m,'t',d.t); pushChart(m,'c',d.c); pushChart(m,'v',d.v);
+}
+
+function setBar(id, val, max, level) {
+  const e = document.getElementById(id);
+  if(e){ e.style.width=pct(val,max)+'%'; e.style.background=colorOf(level); }
+}
+function setMetricLevel(id, l) {
+  const e = document.getElementById(id);
+  if(e) e.className='metric'+(l!=='ok'?' level-'+l:'');
+}
+
+// ═══ Alertas ═════════════════════════════════════════════
+function checkAlert(m, level, key, name, val, unit) {
+  if(level==='ok') return;
+  if(elapsed[m] - lastAlert[m][key] < 8) return;
+  lastAlert[m][key] = elapsed[m];
+  const fh = fechaHora();
+  const msg = `${MOTOR_NAMES[m]} — ${name} ${level==='danger'?'crítica':'elevada'}: ${val.toFixed(key==='v'?2:1)} ${unit}`;
+  addAlert(m, level, msg, fh);
+  // Telegram
+  const tgLvl = document.getElementById('tgLevel')?.value || 'danger';
+  const shouldSend = tgLvl==='warn' || level==='danger';
+  if(tgEnabled && shouldSend && elapsed[m]-lastTg[m][key]>20) {
+    lastTg[m][key] = elapsed[m];
+    sendTelegram(`⚠️ ALERTA ${level==='danger'?'CRÍTICA':'PRECAUCIÓN'}\n${msg}\n📅 ${fh.fecha} 🕐 ${fh.hora}`);
+  }
+}
+
+function addAlert(m, level, msg, fh) {
+  if(!fh) fh = fechaHora();
+  alerts.unshift({ m, level, msg, fecha:fh.fecha, hora:fh.hora });
+  if(alerts.length>40) alerts.pop();
+  renderAlerts();
+}
+
+function renderAlerts() {
+  const el = document.getElementById('alertList');
+  if(!alerts.length){ el.innerHTML='<div class="no-alerts">Sin alertas.</div>'; return; }
+  el.innerHTML = alerts.map(a=>`
+    <div class="alert-row">
+      <div class="alert-dot" style="background:${colorOf(a.level)}"></div>
+      <div class="alert-body">
+        <div class="alert-msg">${a.msg}</div>
+        <div class="alert-meta">
+          <span class="alert-info">📅 ${a.fecha}</span>
+          <span class="alert-info">🕐 ${a.hora}</span>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function clearAlerts(){ alerts=[]; renderAlerts(); }
+
+function exportCSV() {
+  const rows=['motor,fecha,hora,mensaje,nivel'];
+  alerts.forEach(a=>rows.push(`"${MOTOR_NAMES[a.m]}","${a.fecha}","${a.hora}","${a.msg}","${a.level}"`));
+  const blob=new Blob([rows.join('\n')],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='historial_motores.csv'; a.click();
+}
+
+// ═══ Telegram ════════════════════════════════════════════
+async function sendTelegram(msg) {
+  const token = document.getElementById('tgToken')?.value || TG_TOKEN_DEFAULT;
+  const chatIds = getChatIds();
+  if(!token || chatIds.length===0) return;
+  for(const chatId of chatIds) {
+    try {
+      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ chat_id: chatId, text: msg, parse_mode:'HTML' })
+      });
+    } catch(e) { console.error('Telegram error:', e); }
+  }
+}
+
+function getChatIds() {
+  return Array.from(document.querySelectorAll('#chatIdRows .phone-entry input'))
+    .map(i=>i.value.trim()).filter(v=>v.length>0);
+}
+
+async function testTelegram() {
+  const status = document.getElementById('tgStatus');
+  status.textContent = 'Enviando...';
+  status.className = 'tg-status';
+  try {
+    const token = document.getElementById('tgToken').value;
+    const chatIds = getChatIds();
+    if(!token || chatIds.length===0){ status.textContent='Falta token o Chat ID'; status.className='tg-status err'; return; }
+    const fh = fechaHora();
+    await sendTelegram(`✅ Conexión exitosa!\n🏭 Monitor Tortillería activo\n📅 ${fh.fecha} 🕐 ${fh.hora}\n⚙️ Monitoreando ${MOTOR_NAMES.length} motores`);
+    status.textContent = '✅ Mensaje enviado correctamente';
+    status.className = 'tg-status ok';
+    tgEnabled = true;
+  } catch(e) {
+    status.textContent = '❌ Error: ' + e.message;
+    status.className = 'tg-status err';
+  }
+}
+
+function addChatId() {
+  const row = document.createElement('div');
+  row.className = 'phone-entry';
+  row.innerHTML = `<input type="text" placeholder="Chat ID ej: 123456789"><button class="btn-rm" onclick="removeChatId(this)">✕</button>`;
+  document.getElementById('chatIdRows').appendChild(row);
+}
+function removeChatId(btn) {
+  const rows = document.querySelectorAll('#chatIdRows .phone-entry');
+  if(rows.length > 1) btn.parentElement.remove();
+}
+function toggleTgPanel() {
+  document.getElementById('tgPanel').classList.toggle('open');
+}
+
+// ═══ Tabs ════════════════════════════════════════════════
+function switchMotor(m) {
+  currentMotor = m;
+  document.querySelectorAll('.motor-tab').forEach((t,i)=>{
+    t.className = 'motor-tab'+(i===m?' active':'');
+  });
+  document.querySelectorAll('.motor-panel').forEach((p,i)=>{
+    p.className = 'motor-panel'+(i===m?' active':'');
+  });
+  onSlider(m);
+}
+
+// ═══ Botones rápidos ═════════════════════════════════════
+function simFalla(m) {
+  document.getElementById('sl'+m+'-temp').value = 110;
+  document.getElementById('sl'+m+'-curr').value = 25;
+  document.getElementById('sl'+m+'-vib').value  = 5.3;
+  onSlider(m);
+  const fh = fechaHora();
+  addAlert(m,'danger',`${MOTOR_NAMES[m]} — ⚡ Falla manual: todos los sensores en crítico`,fh);
+  sendTelegram(`🚨 FALLA CRÍTICA MANUAL\n${MOTOR_NAMES[m]}\nTodos los sensores en zona crítica\n📅 ${fh.fecha} 🕐 ${fh.hora}`);
+}
+
+function resetMotor(m) {
+  document.getElementById('sl'+m+'-temp').value = m===0?70:65;
+  document.getElementById('sl'+m+'-curr').value = m===0?12:10;
+  document.getElementById('sl'+m+'-vib').value  = m===0?1.5:1.2;
+  onSlider(m);
+}
+
+// ═══ Serial API ══════════════════════════════════════════
+async function connectSerial() {
+  if(!('serial' in navigator)){ alert('Usa Chrome o Edge v89+.'); return; }
+  try {
+    serialPort = await navigator.serial.requestPort();
+    await serialPort.open({ baudRate:9600 });
+    document.getElementById('serialBtn').textContent = '🔴 Desconectar';
+    document.getElementById('serialBtn').onclick = disconnectSerial;
+    readSerial();
+  } catch(e) { console.error(e); }
+}
+async function readSerial() {
+  const decoder = new TextDecoderStream();
+  serialPort.readable.pipeTo(decoder.writable);
+  serialReader = decoder.readable.getReader();
+  let buffer = '';
+  while(true) {
+    try {
+      const {value,done} = await serialReader.read();
+      if(done) break;
+      buffer += value;
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      lines.forEach(line => {
+        try {
+          const d = JSON.parse(line.trim());
+          if(d.t!==undefined) {
+            const m = d.motor||0;
+            update(m,{t:d.t,c:d.c,v:d.v});
+          }
+        } catch(e){}
+      });
+    } catch(e){ break; }
+  }
+}
+async function disconnectSerial() {
+  if(serialReader){ await serialReader.cancel(); serialReader=null; }
+  if(serialPort){   await serialPort.close();    serialPort=null; }
+  document.getElementById('serialBtn').textContent = '🔌 Conectar Arduino';
+  document.getElementById('serialBtn').onclick = connectSerial;
+}
+
+// ═══ Inicio ══════════════════════════════════════════════
+tickInterval = setInterval(()=>{ onSlider(0); onSlider(1); }, 800);
+onSlider(0); onSlider(1);
+</script>
+</body>
+</html>
